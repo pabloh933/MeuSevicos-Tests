@@ -637,17 +637,24 @@ function osMatch(a){const eq=byId(S.equips,a.equipId);return plain([osNo(a),cnam
 // Orçamentos ainda sem resposta: não são OS, mas aparecem aqui para você acompanhar até aprovar.
 function quotesCol(){
  const l=S.quotes.filter(q=>q.status==='open'&&plain(q.title+' '+cname(q.clientId)).includes(plain(osSearch))).sort((a,b)=>String(a.valid||'9999').localeCompare(String(b.valid||'9999'))),quiet=quietQuotes();
- return `<section class="kcol" style="--kc:var(--w3)" aria-label="Orçamentos em aberto"><header>Orçamento em aberto<span>${l.length}</span></header>${l.map(q=>{const late=qExp(q),sl=quiet.includes(q);return `<button type="button" class="kc" onclick="qFilter='open';navTo('orc')"><span class="tp"><span class="mono">Orçamento</span><span class="${late?'red':sl?'orange':''}">${late?'vencido':q.valid?'até '+dbr(q.valid).slice(0,5):dbr(q.date).slice(0,5)}</span></span><strong>${esc(cname(q.clientId))}</strong><span class="mute">${esc(q.title)}</span><span class="ft"><span class="cut">${sl?'sem resposta há '+plural(daysBetween(q.sent||q.date,today()),'dia','dias'):'aguardando'}</span><b class="n">${brl(qTotal(q))}</b></span></button>`}).join('')||'<p class="mute small" style="padding:4px 8px">Nenhum orçamento em aberto.</p>'}</section>`;
+ return `<section class="kcol" style="--kc:var(--w3)" aria-label="Orçamentos em aberto"><header>Orçamento em aberto<span>${l.length}</span></header>${l.map(q=>{const late=qExp(q),sl=quiet.includes(q);return `<button type="button" class="kc" draggable="true" data-q="${q.id}" onclick="qFilter='open';navTo('orc')"><span class="tp"><span class="mono">Orçamento</span><span class="${late?'red':sl?'orange':''}">${late?'vencido':q.valid?'até '+dbr(q.valid).slice(0,5):dbr(q.date).slice(0,5)}</span></span><strong>${esc(cname(q.clientId))}</strong><span class="mute">${esc(q.title)}</span><span class="ft"><span class="cut">${sl?'sem resposta há '+plural(daysBetween(q.sent||q.date,today()),'dia','dias'):'aguardando'}</span><b class="n">${brl(qTotal(q))}</b></span></button>`}).join('')||'<p class="mute small" style="padding:4px 8px">Nenhum orçamento em aberto.</p>'}</section>`;
 }
 function boardHTML(){
  const kc={pending:'w3',diag:'w3',part:'w1',approval:'w1',ready:'w2'};
  return `<div class="board">${quotesCol()}${Object.keys(kc).map(s=>{const l=S.appts.filter(a=>status(a)===s&&osMatch(a)).sort((a,b)=>a.date.localeCompare(b.date));return `<section class="kcol" data-s="${s}" style="--kc:var(--${kc[s]})" aria-label="${STATUS[s]}"><header>${STATUS[s]}<span>${l.length}</span></header>${l.map(a=>{const eq=byId(S.equips,a.equipId),late=a.date<today();return `<button type="button" class="kc" draggable="true" data-id="${a.id}" onclick="openOS('${a.id}')"><span class="tp"><span class="mono">${osNum(a)}</span><span class="${late?'red':''}">${late?'há '+plural(daysBetween(a.date,today()),'dia','dias'):a.date===today()?'hoje '+esc(a.time||''):dbr(a.date).slice(0,5)}</span></span><strong>${esc(cname(a.clientId))}</strong><span class="mute">${esc(a.service)}</span><span class="ft"><span class="cut">${eq?esc(eqName(eq)):MODES[a.mode]||''}</span><b class="n">${Number(a.value)>0?brl(a.value):''}</b></span></button>`}).join('')||'<p class="mute small" style="padding:4px 8px">Nenhuma OS.</p>'}</section>`}).join('')}</div><div class="drop" data-s="done">Arraste uma OS até aqui para concluir</div>`;
 }
-let dragId='';
-document.addEventListener('dragstart',e=>{const k=e.target.closest&&e.target.closest('.kc');if(!k)return;dragId=k.dataset.id;e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain',dragId);requestAnimationFrame(()=>k.classList.add('drag'))});
+let dragId='',dragQ=false;
+document.addEventListener('dragstart',e=>{const k=e.target.closest&&e.target.closest('.kc');if(!k)return;dragQ=!!k.dataset.q;dragId=k.dataset.id||k.dataset.q;e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain',dragId);requestAnimationFrame(()=>k.classList.add('drag'))});
 document.addEventListener('dragover',e=>{if(!dragId)return;const z=e.target.closest('[data-s]');document.querySelectorAll('.over').forEach(x=>x!==z&&x.classList.remove('over'));if(z){e.preventDefault();z.classList.add('over')}});
-document.addEventListener('dragend',()=>{dragId='';document.querySelectorAll('.over,.drag').forEach(x=>x.classList.remove('over','drag'))});
-document.addEventListener('drop',e=>{const z=dragId&&e.target.closest('[data-s]');if(!z)return;e.preventDefault();const id=dragId;dragId='';moveOS(id,z.dataset.s)});
+document.addEventListener('dragend',()=>{dragId='';dragQ=false;document.querySelectorAll('.over,.drag').forEach(x=>x.classList.remove('over','drag'))});
+document.addEventListener('drop',e=>{const z=dragId&&e.target.closest('[data-s]');if(!z)return;e.preventDefault();const id=dragId,q=dragQ;dragId='';dragQ=false;if(q)return dropQuote(id,z.dataset.s);moveOS(id,z.dataset.s)});
+// Arrastar um orçamento para uma coluna de OS: abre o agendamento já preenchido, com a situação da coluna escolhida.
+function dropQuote(id,s){
+ const q=byId(S.quotes,id);render();
+ if(!q||q.status!=='open'||!STATUS[s]||s==='done'||s==='cancel')return;
+ if(!client(q.clientId).id)return toast('Cadastre o cliente deste orçamento antes de aprovar.',true);
+ approveQuote(id,s);
+}
 function moveOS(id,s){
  const a=byId(S.appts,id);if(!a||!isOpen(a)||status(a)===s)return render();if(s==='done'){render();return finish(id)}
  const run=()=>{setOS(id,'status',s);render()};document.startViewTransition&&!calm()?document.startViewTransition(run).finished.catch(()=>{}):run();toast(osNo(a)+': '+STATUS[s]+'.');
@@ -719,7 +726,7 @@ function formAppt(clientId='',pre={},editId=''){
    if(w.length&&!await ask({title:'Confira a agenda',text:w.slice(0,8).join('\n')+(w.length>8?'\ne mais '+(w.length-8):''),ok:'Salvar assim mesmo',cancel:'Mudar horário'}))return;
   }
   if(e){Object.assign(e,data);trimPend(editId);const f=e.finId&&byId(S.fin,e.finId);if(f){f.desc=cname(e.clientId)+' — '+service;f.value=e.value;f.date=date}}
-  else dates.forEach((d,i)=>{const id=uid();S.appts.push({id,os:S.meta.nextOs++,...data,date:d,status:'pending',done:false,items:i?[]:(pre.items||[])});if(!i){ex.forEach(x=>S.fin.push({id:uid(),type:'out',desc:x.desc,value:x.value,date:today(),apptId:id,cat:x.cat}));const q=pre.quoteId&&byId(S.quotes,pre.quoteId);if(q){q.status='ok';q.apptId=id}}});
+  else dates.forEach((d,i)=>{const id=uid();S.appts.push({id,os:S.meta.nextOs++,...data,date:d,status:STATUS[pre.status]&&!['done','cancel'].includes(pre.status)?pre.status:'pending',done:false,items:i?[]:(pre.items||[])});if(!i){ex.forEach(x=>S.fin.push({id:uid(),type:'out',desc:x.desc,value:x.value,date:today(),apptId:id,cat:x.cat}));const q=pre.quoteId&&byId(S.quotes,pre.quoteId);if(q){q.status='ok';q.apptId=id}}});
   day=date;calMonth=date.slice(0,7);save();closeSheet();if(!e&&tab!=='os')go('agenda');else render();toast(e?'Alterações salvas.':dates.length>1?dates.length+' atendimentos agendados.':'Atendimento agendado.');
  };
 }
@@ -843,7 +850,7 @@ function receive(fid,osId){const f=byId(S.fin,fid);if(!f)return;trimPend(f.apptI
 function setQ(id,st){const q=byId(S.quotes,id);if(q){q.status=st;save();render()}}
 async function delQuote(id){if(await askDel('Excluir este orçamento?','Você poderá desfazer logo em seguida.')){const un=snapshot();S.quotes=S.quotes.filter(q=>q.id!==id);save();render();toast('Orçamento excluído.',0,un)}}
 function sendQuote(id,remind){const q=byId(S.quotes,id);q.sent=today();save();render();openWa(q.clientId,remind?`Olá, ${client(q.clientId).name}! Conseguiu ver o orçamento de *${q.title}* (${brl(qTotal(q))})?${q.valid&&q.valid>=today()?' Ele vale até '+dbr(q.valid)+'.':''} Fico à disposição para tirar dúvidas.`:qText(q))}
-async function approveQuote(id){const q=byId(S.quotes,id);if(!q)return;if(qExp(q)&&!await ask({title:'Este orçamento venceu',text:'A validade era '+dbr(q.valid)+'. Aprovar mesmo assim?',ok:'Aprovar'}))return;formAppt(q.clientId,{service:q.title,value:qTotal(q),note:q.items.map(itemTxt).join('; '),items:q.items.map(i=>({...i})),quoteId:id})}
+async function approveQuote(id,st){const q=byId(S.quotes,id);if(!q)return;if(qExp(q)&&!await ask({title:'Este orçamento venceu',text:'A validade era '+dbr(q.valid)+'. Aprovar mesmo assim?',ok:'Aprovar'}))return;formAppt(q.clientId,{service:q.title,value:qTotal(q),note:q.items.map(itemTxt).join('; '),items:q.items.map(i=>({...i})),quoteId:id,status:st})}
 function formQuote(id='',pre={}){
  const q=byId(S.quotes,id),v=q||{valid:addDays(today(),S.meta.quoteValid),items:[{q:1}],...pre};
  openSheet({wide:1,title:q?'Editar orçamento':'Novo orçamento',body:`<div class="two">${clientField('qC',v.clientId)}${inp('qT','Título do serviço',v.title,{req:1,ph:'Ex.: Troca de HD por SSD'})}</div><div class="fs"><h3>Itens</h3><p class="small mute">O custo serve só para calcular seu lucro. O cliente não vê.</p><div id="qI"></div></div><div class="two"><div><div class="g2">${inp('qD','Desconto',v.disc?fmtNum(v.disc):'',{mask:'money',mono:1,ph:'0,00',a:'inputmode="decimal"'})}${seg('qDT','Tipo',{'R$':'R$','%':'%'},v.discType||'R$')}</div>${inp('qV','Válido até',v.valid,{t:'date'})}</div><div class="tot" id="qSum" aria-live="polite" style="align-self:start"></div></div>`,foot:actions('saveQ',q?'Salvar':'Criar orçamento')});
