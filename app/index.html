@@ -292,12 +292,23 @@ const holLabel=h=>h.name+(h.type==='fac'?' (ponto facultativo)':'');
 // Folgas: dias que você marcou para não trabalhar. Ficam em S.meta.off (lista de datas) e vão para a nuvem junto com os ajustes.
 const offDays=()=>Array.isArray(S.meta.off)?S.meta.off.filter(d=>/^\d{4}-\d{2}-\d{2}$/.test(d)):[];
 const isOff=ds=>offDays().includes(ds);
-async function toggleOff(ds){
- const on=isOff(ds),n=S.appts.filter(a=>a.date===ds&&isOpen(a)).length;
- if(!on&&n&&!await ask({title:'Marcar folga neste dia?',text:(n===1?'Já existe 1 atendimento aberto':'Já existem '+n+' atendimentos abertos')+' em '+dbr(ds)+'. Eles continuam na agenda.',ok:'Marcar folga'}))return;
+function toggleOff(ds){
+ const on=isOff(ds);
  S.meta.off=on?offDays().filter(d=>d!==ds):[...offDays(),ds].sort();
  save();render();toast(on?'Folga removida de '+dbr(ds)+'.':dbr(ds)+' marcado como folga.');
 }
+// Botão direito (ou toque longo) numa data do calendário abre a opção de folga.
+function closeCtx(){const x=document.getElementById('ctx');if(x)x.remove()}
+function showCtx(x,y,ds){
+ closeCtx();const d=document.createElement('div');d.id='ctx';d.className='menu';
+ d.innerHTML=`<div class="pop" role="menu" style="position:fixed;left:0;top:0;right:auto;min-width:190px;z-index:60"><button type="button" role="menuitem" onclick="closeCtx();toggleOff('${ds}')">${ico('home')}${isOff(ds)?'Remover folga':'Marcar folga'}</button></div>`;
+ document.body.appendChild(d);const p=d.firstChild,r=p.getBoundingClientRect();
+ p.style.left=Math.max(8,Math.min(x,innerWidth-r.width-8))+'px';p.style.top=Math.max(8,Math.min(y,innerHeight-r.height-8))+'px';p.querySelector('button').focus();
+}
+document.addEventListener('contextmenu',e=>{const b=e.target.closest&&e.target.closest('.cal .d[data-d]');if(!b)return;e.preventDefault();showCtx(e.clientX,e.clientY,b.dataset.d)});
+document.addEventListener('pointerdown',e=>{if(!e.target.closest('#ctx'))closeCtx()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeCtx()});
+addEventListener('scroll',closeCtx,true);addEventListener('resize',closeCtx);
 // Garante que as parcelas pendentes não passem do que falta receber; corta das últimas para as primeiras.
 function trimPend(id){
  const a=S.appts.find(x=>x.id===id);if(!a)return 0;
@@ -494,7 +505,7 @@ function calHTML(){
  S.appts.forEach(a=>{if(status(a)!=='cancel')(by[a.date]=by[a.date]||[]).push(a)});
  const off=offDays(),hl=Object.entries(holidays(first.getFullYear())).filter(([k])=>k.startsWith(calMonth)).sort((a,b)=>a[0].localeCompare(b[0]));
  let g='<span></span>'.repeat(first.getDay());
- for(let d=1;d<=dim;d++){const ds=calMonth+'-'+pad(d),l=by[ds]||[],h=holiday(ds);g+=`<button type="button" class="d ${ds===today()?'today':''} ${ds===day?'sel':''} ${h?h.type:''} ${off.includes(ds)?'off':''}" onclick="pickDay('${ds}')" ${ds===day?'aria-current="date"':''} title="${[h?esc(holLabel(h)):'',off.includes(ds)?'Folga':''].filter(Boolean).join(' · ')}" aria-label="${d}${h?', '+esc(holLabel(h)):''}${off.includes(ds)?', folga':''}${l.length?', '+plural(l.length,'atendimento','atendimentos'):''}">${d}<span class="m">${l.slice(0,4).map(a=>`<i class="${isOpen(a)?'':'ok'}"></i>`).join('')}</span></button>`}
+ for(let d=1;d<=dim;d++){const ds=calMonth+'-'+pad(d),l=by[ds]||[],h=holiday(ds);g+=`<button type="button" class="d ${ds===today()?'today':''} ${ds===day?'sel':''} ${h?h.type:''} ${off.includes(ds)?'off':''}" data-d="${ds}" onclick="pickDay('${ds}')" ${ds===day?'aria-current="date"':''} title="${[h?esc(holLabel(h)):'',off.includes(ds)?'Folga':''].filter(Boolean).join(' · ')}" aria-label="${d}${h?', '+esc(holLabel(h)):''}${off.includes(ds)?', folga':''}${l.length?', '+plural(l.length,'atendimento','atendimentos'):''}">${d}<span class="m">${l.slice(0,4).map(a=>`<i class="${isOpen(a)?'':'ok'}"></i>`).join('')}</span></button>`}
  return `<section class="panel"><header>${ibtn('Mês anterior','calShift(-1)','left')}<h3>${fmonth(calMonth)}</h3><div class="row">${sbtn('Hoje','pickDay(today())')}${ibtn('Próximo mês','calShift(1)','right')}</div></header><div class="cal"><div class="g">${['dom','seg','ter','qua','qui','sex','sáb'].map(w=>`<div class="w">${w}</div>`).join('')}${g}</div><div class="leg"><span style="--k:var(--orange)">Em aberto</span><span style="--k:var(--green)">Concluído</span><span style="--k:var(--red)">Feriado</span><span style="--k:var(--brown)">Facultativo</span><span class="rg" style="--k:var(--green)">Folga</span></div>${hl.map(([k,h])=>`<div class="hol"><span class="n">${k.slice(8)}</span> ${esc(h.name)}</div>`).join('')}</div></section>`;
 }
 // Régua do dia: mostra os horários ocupados.
